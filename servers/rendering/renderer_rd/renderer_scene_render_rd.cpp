@@ -454,6 +454,7 @@ void RendererSceneRenderRD::_render_buffers_copy_depth_texture(const RenderDataR
 
 void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(const RenderDataRD *p_render_data, bool p_use_msaa) {
 	RendererRD::TextureStorage *texture_storage = RendererRD::TextureStorage::get_singleton();
+	static bool temporal_upscaler_postprocess_logged = false;
 
 	ERR_FAIL_NULL(p_render_data);
 
@@ -470,7 +471,9 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(const Rende
 	bool can_use_storage = _render_buffers_can_be_storage();
 
 	RSE::ViewportScaling3DMode scale_mode = rb->get_scaling_3d_mode();
-	bool use_upscaled_texture = rb->has_upscaled_texture() && (scale_mode == RSE::VIEWPORT_SCALING_3D_MODE_FSR2 || scale_mode == RSE::VIEWPORT_SCALING_3D_MODE_METALFX_TEMPORAL);
+	// Temporal upscalers write directly into RB_TEX_COLOR_UPSCALED during the main 3D pass, and the
+	// post-processing chain consumes that texture from this point on.
+	bool use_upscaled_texture = rb->has_upscaled_texture() && (scale_mode == RSE::VIEWPORT_SCALING_3D_MODE_FSR2 || scale_mode == RSE::VIEWPORT_SCALING_3D_MODE_XESS || scale_mode == RSE::VIEWPORT_SCALING_3D_MODE_METALFX_TEMPORAL);
 	SpatialUpscaler *spatial_upscaler = nullptr;
 	if (can_use_effects) {
 		if (scale_mode == RSE::VIEWPORT_SCALING_3D_MODE_FSR) {
@@ -789,6 +792,18 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(const Rende
 			tonemap.dest_texture_size = texture_storage->render_target_get_size(render_target);
 
 			tonemap.bilinear_filtering = scale_mode != RSE::VIEWPORT_SCALING_3D_MODE_NEAREST;
+		}
+
+		if (use_upscaled_texture && !temporal_upscaler_postprocess_logged) {
+			temporal_upscaler_postprocess_logged = true;
+			print_line(vformat(
+					"Temporal upscaler postprocess. scale_mode=%d source=%dx%d dest=%dx%d bilinear=%s",
+					int(scale_mode),
+					color_size.x,
+					color_size.y,
+					tonemap.dest_texture_size.x,
+					tonemap.dest_texture_size.y,
+					tonemap.bilinear_filtering ? "true" : "false"));
 		}
 
 		tonemap.debanding_mode = RendererRD::ToneMapper::TonemapSettings::DebandingMode::DEBANDING_MODE_DISABLED;
@@ -1780,6 +1795,7 @@ void RendererSceneRenderRD::init() {
 	}
 	if (can_use_storage) {
 		fsr = memnew(RendererRD::FSR);
+		rcas = memnew(RendererRD::RCAS);
 	}
 #ifdef METAL_ENABLED
 	mfx_spatial = memnew(RendererRD::MFXSpatialEffect);
@@ -1815,6 +1831,9 @@ RendererSceneRenderRD::~RendererSceneRenderRD() {
 	}
 	if (fsr) {
 		memdelete(fsr);
+	}
+	if (rcas) {
+		memdelete(rcas);
 	}
 #ifdef METAL_ENABLED
 	if (mfx_spatial) {

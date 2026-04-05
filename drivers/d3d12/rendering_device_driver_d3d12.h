@@ -516,6 +516,11 @@ public:
 	virtual bool command_buffer_begin_secondary(CommandBufferID p_cmd_buffer, RenderPassID p_render_pass, uint32_t p_subpass, FramebufferID p_framebuffer) override final;
 	virtual void command_buffer_end(CommandBufferID p_cmd_buffer) override final;
 	virtual void command_buffer_execute_secondary(CommandBufferID p_cmd_buffer, VectorView<CommandBufferID> p_secondary_cmd_buffers) override final;
+	ID3D12GraphicsCommandList *command_buffer_get_graphics_command_list(CommandBufferID p_cmd_buffer) const;
+	ID3D12GraphicsCommandList7 *command_buffer_get_graphics_command_list_7(CommandBufferID p_cmd_buffer) const;
+	void command_buffer_invalidate_cached_state(CommandBufferID p_cmd_buffer);
+	void command_buffer_transition_full_texture(CommandBufferID p_cmd_buffer, TextureID p_texture, D3D12_RESOURCE_STATES p_new_state);
+	void command_buffer_flush_transitions(CommandBufferID p_cmd_buffer);
 
 private:
 	/********************/

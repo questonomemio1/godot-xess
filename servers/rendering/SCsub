@@ -3,6 +3,9 @@ from misc.utility.scons_hints import *
 
 Import("env")
 
+if env["d3d12"]:
+    env.Prepend(CPPPATH=["#thirdparty/xess/inc"])
+
 env.add_source_files(env.servers_sources, "*.cpp")
 
 SConscript("dummy/SCsub")

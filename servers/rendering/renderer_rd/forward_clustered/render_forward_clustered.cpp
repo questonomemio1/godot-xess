@@ -89,6 +89,23 @@ void RenderForwardClustered::RenderBufferDataForwardClustered::ensure_fsr2(Rende
 	}
 }
 
+#ifdef D3D12_ENABLED
+bool RenderForwardClustered::RenderBufferDataForwardClustered::ensure_xess() {
+	if (xess_context == nullptr) {
+		xess_context = memnew(RendererRD::XeSSContext);
+		Error err = xess_context->initialize(render_buffers->get_internal_size(), render_buffers->get_target_size());
+		if (err != OK) {
+			memdelete(xess_context);
+			xess_context = nullptr;
+			return false;
+		}
+		return true;
+	}
+
+	return false;
+}
+#endif
+
 #ifdef METAL_MFXTEMPORAL_ENABLED
 bool RenderForwardClustered::RenderBufferDataForwardClustered::ensure_mfx_temporal(RendererRD::MFXTemporalEffect *p_effect) {
 	if (mfx_temporal_context == nullptr) {
@@ -127,6 +144,13 @@ void RenderForwardClustered::RenderBufferDataForwardClustered::free_data() {
 		memdelete(fsr2_context);
 		fsr2_context = nullptr;
 	}
+
+#ifdef D3D12_ENABLED
+	if (xess_context) {
+		memdelete(xess_context);
+		xess_context = nullptr;
+	}
+#endif
 
 #ifdef METAL_MFXTEMPORAL_ENABLED
 	if (mfx_temporal_context) {
@@ -1759,12 +1783,20 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 	enum {
 		SCALE_NONE,
 		SCALE_FSR2,
+		SCALE_XESS,
 		SCALE_MFX,
 	} scale_type = SCALE_NONE;
 
 	switch (rb->get_scaling_3d_mode()) {
 		case RSE::VIEWPORT_SCALING_3D_MODE_FSR2:
 			scale_type = SCALE_FSR2;
+			break;
+		case RSE::VIEWPORT_SCALING_3D_MODE_XESS:
+#ifdef D3D12_ENABLED
+			scale_type = SCALE_XESS;
+#else
+			scale_type = SCALE_NONE;
+#endif
 			break;
 		case RSE::VIEWPORT_SCALING_3D_MODE_METALFX_TEMPORAL:
 #ifdef METAL_MFXTEMPORAL_ENABLED
@@ -2477,6 +2509,61 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 			}
 
 			RD::get_singleton()->draw_command_end_label();
+		} else if (scale_type == SCALE_XESS) {
+#ifdef D3D12_ENABLED
+			bool reset = rb_data->ensure_xess();
+			if (rb_data->get_xess_context() == nullptr) {
+				WARN_PRINT_ONCE("XeSS context initialization failed. Falling back to copying the internal color buffer to the upscaled texture.");
+
+				for (uint32_t v = 0; v < rb->get_view_count(); v++) {
+					copy_effects->copy_to_rect(
+							rb->get_internal_texture(v),
+							rb->get_upscaled_texture(v),
+							Rect2i(0, 0, rb->get_target_size().x, rb->get_target_size().y),
+							false,
+							false,
+							true);
+				}
+			} else {
+				RD::get_singleton()->draw_command_begin_label("XeSS");
+				RENDER_TIMESTAMP("XeSS");
+
+				const float xess_sharpness = rb->get_fsr_sharpness();
+				if (xess_sharpness > 1e-6f && !rb->has_texture(SNAME("XESS"), SNAME("sharpness_texture"))) {
+					const uint32_t usage_bits = RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT | RD::TEXTURE_USAGE_COLOR_ATTACHMENT_BIT;
+					rb->create_texture(SNAME("XESS"), SNAME("sharpness_texture"), rb->get_base_data_format(), usage_bits, RD::TEXTURE_SAMPLES_1, rb->get_target_size(), rb->get_view_count());
+				}
+
+				for (uint32_t v = 0; v < rb->get_view_count(); v++) {
+					Vector2 jitter = p_render_data->scene_data->taa_jitter * Vector2(rb->get_internal_size()) * 0.5f;
+					Projection correction;
+					correction.set_depth_correction(true, true, false);
+					Projection reprojection = (correction * p_render_data->scene_data->prev_cam_projection) *
+							p_render_data->scene_data->prev_cam_transform.affine_inverse() *
+							p_render_data->scene_data->cam_transform *
+							(correction * p_render_data->scene_data->cam_projection).inverse();
+
+					RendererRD::XeSSContext::DispatchParameters params;
+					params.color = rb->get_internal_texture(v);
+					params.depth = rb->get_depth_texture(v);
+					params.velocity = rb->get_velocity_buffer(false, v);
+					params.output = rb->get_upscaled_texture(v);
+					params.jitter_offset = jitter;
+					params.reprojection = reprojection;
+					params.view_index = v;
+					params.reset = reset;
+					rb_data->get_xess_context()->dispatch(params);
+
+					if (xess_sharpness > 1e-6f && rcas != nullptr) {
+						RID sharpness_texture = rb->get_texture_slice(SNAME("XESS"), SNAME("sharpness_texture"), v, 0);
+						rcas->process(rb, rb->get_upscaled_texture(v), sharpness_texture, xess_sharpness);
+						copy_effects->copy_to_rect(sharpness_texture, rb->get_upscaled_texture(v), Rect2i(0, 0, rb->get_target_size().x, rb->get_target_size().y), false, false, true);
+					}
+				}
+
+				RD::get_singleton()->draw_command_end_label();
+			}
+#endif
 		} else if (scale_type == SCALE_MFX) {
 #ifdef METAL_MFXTEMPORAL_ENABLED
 			bool reset = rb_data->ensure_mfx_temporal(mfx_temporal_effect);

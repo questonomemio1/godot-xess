@@ -2672,6 +2672,66 @@ void RenderingDeviceDriverD3D12::command_buffer_execute_secondary(CommandBufferI
 	}
 }
 
+ID3D12GraphicsCommandList *RenderingDeviceDriverD3D12::command_buffer_get_graphics_command_list(CommandBufferID p_cmd_buffer) const {
+	const CommandBufferInfo *cmd_buf_info = (const CommandBufferInfo *)p_cmd_buffer.id;
+	ERR_FAIL_NULL_V(cmd_buf_info, nullptr);
+
+	return cmd_buf_info->cmd_list.Get();
+}
+
+ID3D12GraphicsCommandList7 *RenderingDeviceDriverD3D12::command_buffer_get_graphics_command_list_7(CommandBufferID p_cmd_buffer) const {
+	const CommandBufferInfo *cmd_buf_info = (const CommandBufferInfo *)p_cmd_buffer.id;
+	ERR_FAIL_NULL_V(cmd_buf_info, nullptr);
+
+	return cmd_buf_info->cmd_list_7.Get();
+}
+
+void RenderingDeviceDriverD3D12::command_buffer_invalidate_cached_state(CommandBufferID p_cmd_buffer) {
+	CommandBufferInfo *cmd_buf_info = (CommandBufferInfo *)p_cmd_buffer.id;
+	ERR_FAIL_NULL(cmd_buf_info);
+
+	// External SDK callbacks can record commands that change the D3D12 command list state behind the
+	// driver's back. Drop cached bindings so the next Godot command rebinds descriptor heaps, PSOs,
+	// root signatures and dynamic state instead of assuming the previous state is still active.
+	cmd_buf_info->graphics_pso = nullptr;
+	cmd_buf_info->graphics_root_signature_crc = 0;
+	cmd_buf_info->compute_pso = nullptr;
+	cmd_buf_info->compute_root_signature_crc = 0;
+	cmd_buf_info->pending_dyn_params = true;
+	cmd_buf_info->descriptor_heaps_set = false;
+}
+
+void RenderingDeviceDriverD3D12::command_buffer_transition_full_texture(CommandBufferID p_cmd_buffer, TextureID p_texture, D3D12_RESOURCE_STATES p_new_state) {
+	CommandBufferInfo *cmd_buf_info = (CommandBufferInfo *)p_cmd_buffer.id;
+	TextureInfo *tex_info = (TextureInfo *)p_texture.id;
+	ERR_FAIL_NULL(cmd_buf_info);
+	ERR_FAIL_NULL(tex_info);
+
+	uint32_t planes = 1;
+	if ((tex_info->desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL)) {
+		planes = format_get_plane_count(tex_info->format);
+	}
+
+	for (uint32_t i = 0; i < tex_info->layers; i++) {
+		for (uint32_t j = 0; j < tex_info->mipmaps; j++) {
+			uint32_t subresource = D3D12CalcSubresource(
+					tex_info->base_mip + j,
+					tex_info->base_layer + i,
+					0,
+					tex_info->desc.MipLevels,
+					tex_info->desc.ArraySize());
+			_resource_transition_batch(cmd_buf_info, tex_info, subresource, planes, p_new_state);
+		}
+	}
+}
+
+void RenderingDeviceDriverD3D12::command_buffer_flush_transitions(CommandBufferID p_cmd_buffer) {
+	CommandBufferInfo *cmd_buf_info = (CommandBufferInfo *)p_cmd_buffer.id;
+	ERR_FAIL_NULL(cmd_buf_info);
+
+	_resource_transitions_flush(cmd_buf_info);
+}
+
 /********************/
 /**** SWAP CHAIN ****/
 /********************/

@@ -101,9 +101,10 @@ public:
 		SCALING_3D_MODE_BILINEAR,
 		SCALING_3D_MODE_FSR,
 		SCALING_3D_MODE_FSR2,
-		SCALING_3D_MODE_METALFX_SPATIAL,
-		SCALING_3D_MODE_METALFX_TEMPORAL,
-		SCALING_3D_MODE_NEAREST,
+		SCALING_3D_MODE_METALFX_SPATIAL = 3,
+		SCALING_3D_MODE_METALFX_TEMPORAL = 4,
+		SCALING_3D_MODE_NEAREST = 5,
+		SCALING_3D_MODE_XESS = 6,
 		SCALING_3D_MODE_MAX
 	};
 
@@ -321,6 +322,7 @@ private:
 	Scaling3DMode scaling_3d_mode = SCALING_3D_MODE_BILINEAR;
 	float scaling_3d_scale = 1.0;
 	float fsr_sharpness = 0.2f;
+	float xess_sharpness = 0.2f;
 	float texture_mipmap_bias = 0.0f;
 	AnisotropicFiltering anisotropic_filtering_level = ANISOTROPY_4X;
 	bool use_debanding = false;
@@ -607,6 +609,9 @@ public:
 
 	void set_fsr_sharpness(float p_fsr_sharpness);
 	float get_fsr_sharpness() const;
+
+	void set_xess_sharpness(float p_xess_sharpness);
+	float get_xess_sharpness() const;
 
 	void set_texture_mipmap_bias(float p_texture_mipmap_bias);
 	float get_texture_mipmap_bias() const;

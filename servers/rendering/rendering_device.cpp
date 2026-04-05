@@ -8004,7 +8004,7 @@ void RenderingDevice::capture_timestamp(const String &p_name) {
 	frames[frame].timestamp_count++;
 }
 
-uint64_t RenderingDevice::get_driver_resource(DriverResource p_resource, RID p_rid, uint64_t p_index) {
+uint64_t RenderingDevice::get_driver_resource_id(DriverResource p_resource, RID p_rid, uint64_t p_index) {
 	ERR_RENDER_THREAD_GUARD_V(0);
 
 	uint64_t driver_id = 0;
@@ -8074,6 +8074,12 @@ uint64_t RenderingDevice::get_driver_resource(DriverResource p_resource, RID p_r
 			ERR_FAIL_V(0);
 		} break;
 	}
+
+	return driver_id;
+}
+
+uint64_t RenderingDevice::get_driver_resource(DriverResource p_resource, RID p_rid, uint64_t p_index) {
+	uint64_t driver_id = get_driver_resource_id(p_resource, p_rid, p_index);
 
 	return driver->get_resource_native_handle(p_resource, driver_id);
 }
