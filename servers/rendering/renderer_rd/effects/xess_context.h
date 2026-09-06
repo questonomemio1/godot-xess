@@ -28,6 +28,7 @@ class XeSSContext {
 		void *output_resource = nullptr;
 		Vector2 jitter_offset;
 		Size2i input_size;
+		float exposure_scale = 1.0f;
 		bool reset = false;
 
 		static void free(CallbackArgs **p_args) {
@@ -50,6 +51,8 @@ class XeSSContext {
 	bool velocity_debug_enabled = false;
 	uint32_t velocity_debug_log_count = 0;
 
+	void _release_context_resources();
+	Error _initialize_context(Size2i p_internal_size, Size2i p_target_size);
 	static void callback(RDD *p_driver, RDD::CommandBufferID p_command_buffer, CallbackArgs *p_userdata);
 	RID _get_prepared_velocity_texture(uint32_t p_view_index);
 	RID _prepare_velocity_texture(RID p_source_velocity, RID p_depth, const Projection &p_reprojection, uint32_t p_view_index);
@@ -63,6 +66,7 @@ public:
 		Vector2 jitter_offset;
 		Projection reprojection;
 		uint32_t view_index = 0;
+		float exposure_scale = 1.0f;
 		bool reset = false;
 	};
 
